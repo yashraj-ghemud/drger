@@ -6,8 +6,7 @@ You are one small ship in the middle of the screen. Everything else wants the mi
 
 **[Play →](https://yashraj-ghemud.github.io/drger/)**
 
-<img src=".github/readme-assets/screen.jpg" alt="Screenshot of Shadow Siege" width="49%">
-<img src=".github/readme-assets/screen2.jpg" alt="Screenshot of Shadow Siege" width="49%">
+<img src=".github/readme-assets/screen.jpg" alt="Screenshot of Shadow Siege" width="48%"> <img src=".github/readme-assets/screen2.jpg" alt="Screenshot of Shadow Siege" width="48%">
 
 - Endless waves, a new enemy type every few levels, a boss every tenth wave.
 - Clone yourself, possess an enemy, spare one and keep it as an ally, or slip into the shadow dimension.
