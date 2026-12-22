@@ -1505,7 +1505,17 @@
       pointer-events: all;
     }
 
-</style>
+
+    /* Keep the whole menu on screen: scroll if it must, and lay the key list out in columns on wide screens. */
+    body:not(.mobile-mode) #start-screen { overflow-y: auto; justify-content: safe center; padding: 24px 16px; }
+    .music-choice { display: flex; gap: 10px; margin: 12px 0; }
+    .music-choice .btn { padding: 8px 20px; font-size: 13px; }
+    .music-choice .btn[aria-pressed="true"] { background: #ff0066; color: #fff; }
+    #start-screen .controls-info div { break-after: avoid; }
+    @media (min-width: 900px) {
+      body:not(.mobile-mode) #start-screen .controls-info { columns: 3; column-gap: 36px; max-width: 980px; text-align: left; }
+    }
+  </style>
 </head>
 
 <body>
@@ -1558,12 +1568,16 @@
     </div>
     <h1>SHADOW SIEGE</h1>
     <div class="subtitle">INFINITE WAVE SURVIVAL</div>
-    <div class="tagline" id="ai-tagline">Loading AI...</div>
+    <div class="tagline" id="ai-tagline"></div>
     <button class="btn" id="start-crazy-btn"
       style="background: linear-gradient(135deg, #ff0066, #ff6600); animation: glow 1s infinite; font-size: 24px; padding: 18px 40px; margin: 20px 0;">
       START GAME 🔥
     </button>
     <button class="btn btn-secondary" id="menu-tutorial-btn" style="margin-top: 10px;">HOW TO PLAY</button>
+    <div class="music-choice" role="group" aria-label="Music style">
+      <button class="btn btn-secondary" id="music-normal-btn">SYNTH</button>
+      <button class="btn btn-secondary" id="music-phonk-btn">PHONK</button>
+    </div>
     <div class="controls-info">
       <div style="margin-bottom: 10px; color: #ffaa00; font-weight: bold; font-size: 14px;">🎮 CONTROLS</div>
       WASD / Arrow Keys — Move<br>
@@ -1694,62 +1708,39 @@
   </div>
 
   <script>
-    // ==================== GROQ AI ENGINE ====================
-    class GroqAI {
-      constructor() {
-        this.apiKey = ['gsk_r1Mkn', 'F3FNj9fxr', 'N2QQn5WGdy', 'b3FYxx3abV', 'ujbnLs9lsL', 'iiVoy61Q'].join('');
-        this.baseUrl = 'https://api.groq.com/openai/v1/chat/completions';
-        this.model = 'llama-3.3-70b-versatile';
-        this.requestQueue = [];
-        this.lastRequestTime = 0;
-        this.minInterval = 2200;
-        this.cache = {};
-        this.processing = false;
+    // ==================== NARRATOR ====================
+    class Narrator {
+      constructor() { this.last = {}; }
+      // Picks a line, never the same one twice in a row.
+      _say(kind, lines) {
+        var pick;
+        do pick = Math.floor(Math.random() * lines.length); while (lines.length > 1 && pick === this.last[kind]);
+        this.last[kind] = pick;
+        return Promise.resolve(lines[pick]);
       }
-      async query(prompt, cacheKey, maxTokens) {
-        maxTokens = maxTokens || 80;
-        if (cacheKey && this.cache[cacheKey]) return this.cache[cacheKey];
-        var self = this;
-        return new Promise(function (resolve) {
-          self.requestQueue.push({ prompt: prompt, cacheKey: cacheKey, maxTokens: maxTokens, resolve: resolve });
-          if (!self.processing) self.processQueue();
-        });
+      getTagline() {
+        return this._say('tagline', ['Endless darkness. Infinite courage.', 'The dark learns. So must you.', 'Every wave remembers your name.',
+          'You are the last light out here.', 'Hold the line until the line is you.', 'Nobody asked you to win. Try anyway.']);
       }
-      async processQueue() {
-        this.processing = true;
-        while (this.requestQueue.length > 0) {
-          var now = Date.now();
-          var wait = this.minInterval - (now - this.lastRequestTime);
-          if (wait > 0) await new Promise(function (r) { setTimeout(r, wait); });
-          var item = this.requestQueue.shift();
-          try {
-            this.lastRequestTime = Date.now();
-            var resp = await fetch(this.baseUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this.apiKey },
-              body: JSON.stringify({
-                model: this.model,
-                messages: [{ role: 'system', content: 'You are the narrator of an intense space combat game called Shadow Siege. Be dramatic, witty, and concise. Max 1-2 sentences.' },
-                { role: 'user', content: item.prompt }],
-                max_tokens: item.maxTokens, temperature: 0.9
-              })
-            });
-            var data = await resp.json();
-            var text = (data.choices && data.choices[0] && data.choices[0].message) ? data.choices[0].message.content.trim() : '';
-            if (item.cacheKey) this.cache[item.cacheKey] = text;
-            item.resolve(text);
-          } catch (e) { item.resolve(''); }
-        }
-        this.processing = false;
+      getWaveIntro(wave, newEnemy) {
+        if (newEnemy) return this._say('newEnemy', [
+          'Wave ' + wave + '. Something new is out there: ' + newEnemy.name + '.',
+          newEnemy.name + ' joins the hunt. Watch its ' + newEnemy.ability + '.',
+          'Fresh nightmare on the scope. They call it ' + newEnemy.name + '.']);
+        if (wave % 10 === 0) return this._say('bossWave', ['Wave ' + wave + '. The small ones are running from something.', 'Wave ' + wave + '. The stars just went out.']);
+        return this._say('wave', ['Wave ' + wave + '. They brought friends.', 'Wave ' + wave + '. The dark takes a breath.', 'Wave ' + wave + '. Keep moving.',
+          'Wave ' + wave + '. You hear them before you see them.', 'Wave ' + wave + '. They have studied your last one.', 'Wave ' + wave + '. No one is coming. Good.']);
       }
-      async getTagline() { return this.query('Write a short dramatic tagline for a space wave survival game called Shadow Siege. Max 8 words.', 'tagline', 30); }
-      async getWaveIntro(wave, newEnemy) {
-        var es = newEnemy ? ' A new enemy "' + newEnemy.name + '" appeared with ' + newEnemy.ability + ' powers!' : '';
-        return this.query('Wave ' + wave + ' starting in Shadow Siege.' + es + ' Write a dramatic 1-sentence wave intro.', 'wave_' + wave, 60);
+      getDeathMsg(wave, kills, score) {
+        if (wave <= 2) return this._say('earlyDeath', ['The tutorial is right there, you know.', 'Wave ' + wave + '. We will call that a warm-up.', 'The dark barely had time to introduce itself.']);
+        return this._say('death', [kills + ' of them went first.', 'You fell on wave ' + wave + '. The dark is telling the others about you.',
+          score + ' points, one regret.', 'It took all of them to stop one of you.', 'The light goes out. The scoreboard stays on.']);
       }
-      async getDeathMsg(wave, kills, score) { return this.query('Player died wave ' + wave + ', ' + kills + ' kills, ' + score + ' score. Write a dramatic/funny death message.', null, 60); }
-      async getEnemyName(traits) { return this.query('Name a space enemy: ' + traits + '. Just the name, 1-3 words, no quotes.', 'enemy_' + traits, 20); }
-      async getCommentary(situation) { return this.query('Game: ' + situation + '. Brief dramatic narrator comment, max 12 words.', null, 30); }
+      getEnemyName() { return Promise.resolve(''); } // the generator already builds a name
+      getCommentary(kind) {
+        if (kind.indexOf('Epic boss') === 0) return this._say('boss', ['That one has a health bar for a reason.', 'Big. Angry. Yours.', 'Do not let it finish that thought.']);
+        return this._say('clear', ['Clean. Do it again.', 'Silence. Enjoy all three seconds of it.', 'They will send better ones.', 'Still standing. Annoyingly so.']);
+      }
     }
 
     // ==================== SFX ENGINE ====================
@@ -1993,6 +1984,7 @@
         this.ctx = null; this.currentMood = null; this.masterGain = null;
         this.layers = {}; this.active = false; this.crossfadeDuration = 2;
         this.comboActive = false; this.dangerActive = false;
+        this.phonkMode = localStorage.getItem('musicMode') === 'phonk';
       }
       init() {
         this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2001,14 +1993,44 @@
         var comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -20; comp.knee.value = 10; comp.ratio.value = 4;
         this.masterGain.connect(comp); comp.connect(this.ctx.destination);
-        this.layers.calm = this._createCalm();
-        this.layers.tense = this._createTense();
-        this.layers.battle = this._createBattle();
-        this.layers.epic = this._createEpic();
-        this.layers.combo = this._createCombo();
-        this.layers.danger = this._createDanger();
+        this._initLayers();
         this.active = true;
         return this.ctx;
+      }
+      _initLayers() {
+        if (this.phonkMode) {
+          this.layers.calm = this._createPhonkCalm();
+          this.layers.tense = this._createPhonkTense();
+          this.layers.battle = this._createPhonkBattle();
+          this.layers.epic = this._createPhonkEpic();
+          this.layers.combo = this._createPhonkCombo();
+          this.layers.danger = this._createPhonkDanger();
+        } else {
+          this.layers.calm = this._createCalm();
+          this.layers.tense = this._createTense();
+          this.layers.battle = this._createBattle();
+          this.layers.epic = this._createEpic();
+          this.layers.combo = this._createCombo();
+          this.layers.danger = this._createDanger();
+        }
+      }
+      switchMode(isPhonk) {
+        this.phonkMode = isPhonk;
+        localStorage.setItem('musicMode', isPhonk ? 'phonk' : 'normal');
+        // Stop all current layers
+        var self = this;
+        Object.keys(this.layers).forEach(function (k) {
+          var l = self.layers[k];
+          l.oscs.forEach(function (o) { try { o.stop(); } catch (e) { } });
+          l.intervals.forEach(function (i) { clearInterval(i); });
+          l.gain.disconnect();
+        });
+        this.layers = {};
+        // Rebuild in the new style and carry on with the mood that was playing
+        var mood = this.currentMood;
+        this.currentMood = null;
+        this._initLayers();
+        if (mood) this.setMood(mood);
       }
       _layer() {
         var l = { gain: this.ctx.createGain(), oscs: [], intervals: [] };
@@ -2133,6 +2155,168 @@
         o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.1);
         g.gain.setValueAtTime(vol, t); g.gain.linearRampToValueAtTime(0, t + 0.15);
         o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.15);
+      }
+      // 808 KICK for phonk
+      _kick808(dest, vol) {
+        var o = this.ctx.createOscillator(); o.type = 'sine';
+        var g = this.ctx.createGain(); var t = this.ctx.currentTime;
+        o.frequency.setValueAtTime(200, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15);
+        g.gain.setValueAtTime(vol * 1.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+        var dist = this.ctx.createWaveShaper();
+        var curve = new Float32Array(256);
+        for (var i = 0; i < 256; i++) { var x = (i * 2) / 256 - 1; curve[i] = Math.tanh(x * 5); }
+        dist.curve = curve;
+        o.connect(g); g.connect(dist); dist.connect(dest); o.start(t); o.stop(t + 0.2);
+      }
+      // COWBELL for phonk
+      _cowbell(dest, vol) {
+        var o1 = this.ctx.createOscillator(); o1.type = 'square'; o1.frequency.value = 540;
+        var o2 = this.ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = 800;
+        var g = this.ctx.createGain(); var t = this.ctx.currentTime;
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+        var hpf = this.ctx.createBiquadFilter(); hpf.type = 'highpass'; hpf.frequency.value = 1000;
+        o1.connect(hpf); o2.connect(hpf); hpf.connect(g); g.connect(dest);
+        o1.start(t); o1.stop(t + 0.08); o2.start(t); o2.stop(t + 0.08);
+      }
+      // PHONK LAYERS - Same melodies but with heavy 808 bass and aggressive beats
+      _createPhonkCalm() {
+        var l = this._layer(); var self = this;
+        // Same calm pads as normal
+        [110, 130.81, 164.81].forEach(function (f) {
+          var o = self.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+          var g = self.ctx.createGain(); g.gain.value = 0.1;
+          o.connect(g); g.connect(l.gain); o.start(); l.oscs.push(o);
+        });
+        // Same arpeggio melody
+        var arp = [220, 261.63, 329.63, 392, 329.63, 261.63]; var ai = 0;
+        var ao = this.ctx.createOscillator(); ao.type = 'triangle'; ao.frequency.value = arp[0];
+        var ag = this.ctx.createGain(); ag.gain.value = 0.05;
+        var del = this.ctx.createDelay(0.5); del.delayTime.value = 0.3;
+        var fb = this.ctx.createGain(); fb.gain.value = 0.25;
+        ao.connect(ag); ag.connect(l.gain); ag.connect(del); del.connect(fb); fb.connect(del); fb.connect(l.gain);
+        ao.start(); l.oscs.push(ao);
+        l.intervals.push(setInterval(function () { if (!self.active) return; ai = (ai + 1) % arp.length; ao.frequency.setTargetAtTime(arp[ai], self.ctx.currentTime, 0.05); }, 800));
+        // ADD: Heavy 808 kick
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._kick808(l.gain, 0.1); }, 800));
+        return l;
+      }
+      _createPhonkTense() {
+        var l = this._layer(); var self = this;
+        // Same drone as normal
+        var dr = this.ctx.createOscillator(); dr.type = 'sawtooth'; dr.frequency.value = 73.42;
+        var dg = this.ctx.createGain(); dg.gain.value = 0.07;
+        var lpf = this.ctx.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 200;
+        dr.connect(lpf); lpf.connect(dg); dg.connect(l.gain); dr.start(); l.oscs.push(dr);
+        // Same sub bass pulse
+        var sub = this.ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = 55;
+        var sg = this.ctx.createGain(); sg.gain.value = 0.15; // Increased for phonk
+        sub.connect(sg); sg.connect(l.gain); sub.start(); l.oscs.push(sub);
+        l.intervals.push(setInterval(function () { if (!self.active) return; var t = self.ctx.currentTime; sg.gain.setValueAtTime(0.15, t); sg.gain.linearRampToValueAtTime(0.05, t + 0.3); }, 500));
+        // Same high melody
+        var hi = this.ctx.createOscillator(); hi.type = 'sine'; hi.frequency.value = 440;
+        var hg = this.ctx.createGain(); hg.gain.value = 0.025;
+        hi.connect(hg); hg.connect(l.gain); hi.start(); l.oscs.push(hi);
+        var tn = [440, 466.16, 415.3, 493.88]; var ti = 0;
+        l.intervals.push(setInterval(function () { if (!self.active) return; ti = (ti + 1) % tn.length; hi.frequency.setTargetAtTime(tn[ti], self.ctx.currentTime, 0.1); }, 600));
+        // ADD: 808 kicks
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._kick808(l.gain, 0.12); }, 500));
+        // ADD: Cowbell
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._cowbell(l.gain, 0.05); }, 1000));
+        return l;
+      }
+      _createPhonkBattle() {
+        var l = this._layer(); var self = this;
+        // Same bass riff as normal
+        var bo = this.ctx.createOscillator(); bo.type = 'sawtooth'; bo.frequency.value = 55;
+        var bg = this.ctx.createGain(); bg.gain.value = 0.1; // Increased
+        var blpf = this.ctx.createBiquadFilter(); blpf.type = 'lowpass'; blpf.frequency.value = 300;
+        bo.connect(blpf); blpf.connect(bg); bg.connect(l.gain); bo.start(); l.oscs.push(bo);
+        var riff = [55, 65.41, 55, 73.42, 55, 82.41, 73.42, 65.41]; var ri = 0;
+        l.intervals.push(setInterval(function () { if (!self.active) return; ri = (ri + 1) % riff.length; var t = self.ctx.currentTime; bo.frequency.setValueAtTime(riff[ri], t); bg.gain.setValueAtTime(0.12, t); bg.gain.linearRampToValueAtTime(0.06, t + 0.12); }, 150));
+        // Same square wave pads
+        var p1 = this.ctx.createOscillator(); p1.type = 'square'; p1.frequency.value = 110;
+        var p2 = this.ctx.createOscillator(); p2.type = 'square'; p2.frequency.value = 165;
+        var pg = this.ctx.createGain(); pg.gain.value = 0.03;
+        var dist = this.ctx.createWaveShaper(); var curve = new Float32Array(256);
+        for (var i = 0; i < 256; i++) { var x = (i * 2) / 256 - 1; curve[i] = Math.tanh(x * 5); } dist.curve = curve; // More distortion
+        p1.connect(dist); p2.connect(dist); dist.connect(pg); pg.connect(l.gain);
+        p1.start(); p2.start(); l.oscs.push(p1); l.oscs.push(p2);
+        // Same noise bursts
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._noiseBurst(l.gain, 0.05, 0.07); }, 300));
+        // REPLACE: Normal kick with 808
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._kick808(l.gain, 0.15); }, 300));
+        // ADD: Cowbell pattern
+        var cbPattern = [1, 0, 0, 1, 0, 1, 0, 0]; var cbi = 0;
+        l.intervals.push(setInterval(function () { if (!self.active) return; if (cbPattern[cbi]) self._cowbell(l.gain, 0.07); cbi = (cbi + 1) % cbPattern.length; }, 150));
+        return l;
+      }
+      _createPhonkEpic() {
+        var l = this._layer(); var self = this;
+        // Same chord pads
+        [130.81, 164.81, 196, 261.63].forEach(function (f) {
+          var o = self.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+          var g = self.ctx.createGain(); g.gain.value = 0.04;
+          var lp = self.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 800;
+          o.connect(lp); lp.connect(g); g.connect(l.gain); o.start(); l.oscs.push(o);
+        });
+        // Same bass pattern
+        var bass = [65.41, 65.41, 87.31, 73.42]; var bi = 0;
+        var bso = this.ctx.createOscillator(); bso.type = 'sawtooth'; bso.frequency.value = bass[0];
+        var bsg = this.ctx.createGain(); bsg.gain.value = 0.1; // Increased
+        bso.connect(bsg); bsg.connect(l.gain); bso.start(); l.oscs.push(bso);
+        l.intervals.push(setInterval(function () { if (!self.active) return; bi = (bi + 1) % bass.length; var t = self.ctx.currentTime; bso.frequency.setValueAtTime(bass[bi], t); bsg.gain.setValueAtTime(0.12, t); bsg.gain.linearRampToValueAtTime(0.06, t + 0.1); }, 200));
+        // REPLACE: Normal kick with 808
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._kick808(l.gain, 0.18); }, 200));
+        // Same noise bursts
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._noiseBurst(l.gain, 0.06, 0.06); }, 200));
+        // Same melody
+        var hi = this.ctx.createOscillator(); hi.type = 'triangle'; hi.frequency.value = 523;
+        var hg = this.ctx.createGain(); hg.gain.value = 0.04;
+        hi.connect(hg); hg.connect(l.gain); hi.start(); l.oscs.push(hi);
+        var mel = [523, 659, 784, 659, 523, 392]; var mi = 0;
+        l.intervals.push(setInterval(function () { if (!self.active) return; mi = (mi + 1) % mel.length; hi.frequency.setTargetAtTime(mel[mi], self.ctx.currentTime, 0.02); }, 250));
+        // ADD: Cowbell
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._cowbell(l.gain, 0.08); }, 400));
+        return l;
+      }
+      _createPhonkCombo() {
+        var l = this._layer(); var self = this;
+        // Same fast bass
+        var bass = [130.81, 164.81, 196, 261.63]; var bi = 0;
+        var bso = this.ctx.createOscillator(); bso.type = 'sawtooth'; bso.frequency.value = bass[0];
+        var bsg = this.ctx.createGain(); bsg.gain.value = 0.12; // Increased
+        bso.connect(bsg); bsg.connect(l.gain); bso.start(); l.oscs.push(bso);
+        l.intervals.push(setInterval(function () { if (!self.active) return; bi = (bi + 1) % bass.length; var t = self.ctx.currentTime; bso.frequency.setValueAtTime(bass[bi], t); bsg.gain.setValueAtTime(0.14, t); bsg.gain.linearRampToValueAtTime(0.08, t + 0.08); }, 100));
+        // REPLACE: Normal kick with 808
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._kick808(l.gain, 0.2); }, 150));
+        // Same lead melody
+        var lead = [523, 659, 784, 1047]; var li = 0;
+        var lo = this.ctx.createOscillator(); lo.type = 'square'; lo.frequency.value = lead[0];
+        var lg = this.ctx.createGain(); lg.gain.value = 0.06;
+        lo.connect(lg); lg.connect(l.gain); lo.start(); l.oscs.push(lo);
+        l.intervals.push(setInterval(function () { if (!self.active) return; li = (li + 1) % lead.length; lo.frequency.setTargetAtTime(lead[li], self.ctx.currentTime, 0.01); }, 200));
+        // ADD: Rapid cowbell
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._cowbell(l.gain, 0.1); }, 300));
+        return l;
+      }
+      _createPhonkDanger() {
+        var l = this._layer(); var self = this;
+        // Same pulse
+        var pulse = this.ctx.createOscillator(); pulse.type = 'sine'; pulse.frequency.value = 110;
+        var pg = this.ctx.createGain(); pg.gain.value = 0.18; // Increased
+        pulse.connect(pg); pg.connect(l.gain); pulse.start(); l.oscs.push(pulse);
+        l.intervals.push(setInterval(function () { if (!self.active) return; var t = self.ctx.currentTime; pg.gain.setValueAtTime(0.18, t); pg.gain.linearRampToValueAtTime(0.05, t + 0.2); }, 300));
+        // Same alarm
+        var alarm = this.ctx.createOscillator(); alarm.type = 'square'; alarm.frequency.value = 880;
+        var ag = this.ctx.createGain(); ag.gain.value = 0;
+        alarm.connect(ag); ag.connect(l.gain); alarm.start(); l.oscs.push(alarm);
+        l.intervals.push(setInterval(function () { if (!self.active) return; var t = self.ctx.currentTime; ag.gain.setValueAtTime(0.08, t); ag.gain.linearRampToValueAtTime(0, t + 0.1); alarm.frequency.setValueAtTime(880, t); alarm.frequency.setValueAtTime(660, t + 0.1); }, 600));
+        // ADD: Chaotic 808 pattern
+        var kickPattern = [1, 0, 1, 1, 0, 1, 0, 0]; var ki = 0;
+        l.intervals.push(setInterval(function () { if (!self.active) return; if (kickPattern[ki]) self._kick808(l.gain, 0.22); ki = (ki + 1) % kickPattern.length; }, 200));
+        // ADD: Cowbell
+        l.intervals.push(setInterval(function () { if (!self.active) return; self._cowbell(l.gain, 0.09); }, 600));
+        return l;
       }
       setMood(mood) {
         if (!this.ctx || mood === this.currentMood) return;
@@ -3961,7 +4145,7 @@
         this.resize();
         var self = this;
         window.addEventListener('resize', function () { self.resize(); });
-        this.ai = new GroqAI();
+        this.ai = new Narrator();
         this.music = new MusicEngine();
         this.sfx = new SFXEngine();
         this.particles = new ParticleSystem();
@@ -4070,6 +4254,15 @@
         document.getElementById('start-crazy-btn').addEventListener('click', function () { self.startGame(true); });
         document.getElementById('menu-tutorial-btn').addEventListener('click', function () { self.tutorialOverlay.classList.remove('hidden'); });
         document.getElementById('retry-btn').addEventListener('click', function () { self.startGame(true); }); // Always crazy mode
+        var musicButtons = { normal: document.getElementById('music-normal-btn'), phonk: document.getElementById('music-phonk-btn') };
+        var chooseMusic = function (style) {
+          var isPhonk = style === 'phonk';
+          localStorage.setItem('musicMode', style);
+          if (self.music.ctx) self.music.switchMode(isPhonk); else self.music.phonkMode = isPhonk;
+          Object.keys(musicButtons).forEach(function (k) { musicButtons[k].setAttribute('aria-pressed', String(k === style)); });
+        };
+        Object.keys(musicButtons).forEach(function (k) { musicButtons[k].addEventListener('click', function () { chooseMusic(k); }); });
+        chooseMusic(localStorage.getItem('musicMode') === 'phonk' ? 'phonk' : 'normal');
         document.getElementById('resume-btn').addEventListener('click', function () { self.togglePause(); });
         document.getElementById('tutorial-btn').addEventListener('click', function () { self.showTutorial(); });
         document.getElementById('restart-btn').addEventListener('click', function () { self.pauseMenu.classList.add('hidden'); self.startGame(self.crazyMode); });
